@@ -25,8 +25,14 @@ class OverlayWindow(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setGeometry(self.board_region)
-        self.show()
+
+    def set_board_region(self, region: QRect):
+        if self.board_region != region:
+            self.board_region = region
+            self.setGeometry(region)
+            self.update()
 
     def set_flipped(self, flipped: bool):
         self._flipped = flipped
@@ -71,18 +77,18 @@ class OverlayWindow(QWidget):
         from_x = from_col * sq_size
         to_x = to_col * sq_size
 
-        highlight_pen = QPen(QColor(0, 200, 0, 100), 3)
-        highlight_brush = QBrush(QColor(0, 200, 0, 60))
+        highlight_pen = QPen(QColor(0, 200, 0, 120), 3)
+        highlight_brush = QBrush(QColor(0, 200, 0, 70))
         painter.setPen(highlight_pen)
         painter.setBrush(highlight_brush)
-        painter.drawRect(from_x + 2, from_y + 2, sq_size - 4, sq_size - 4)
-        painter.drawRect(to_x + 2, to_y + 2, sq_size - 4, sq_size - 4)
+        painter.drawRoundedRect(from_x + 2, from_y + 2, sq_size - 4, sq_size - 4, 4, 4)
+        painter.drawRoundedRect(to_x + 2, to_y + 2, sq_size - 4, sq_size - 4, 4, 4)
 
         start = square_to_pixel(self._move_from, board_size, self._flipped)
         end = square_to_pixel(self._move_to, board_size, self._flipped)
-        arrow_pen = QPen(QColor(0, 200, 0, 200), 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        arrow_pen = QPen(QColor(0, 200, 0, 220), 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
         painter.setPen(arrow_pen)
-        painter.setBrush(QColor(0, 200, 0, 200))
+        painter.setBrush(QColor(0, 200, 0, 220))
         painter.drawLine(start[0], start[1], end[0], end[1])
         head_points = calculate_arrow_points(start, end)
         if head_points:

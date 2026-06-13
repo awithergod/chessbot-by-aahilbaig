@@ -4,30 +4,18 @@ import cv2
 import numpy as np
 
 from chess_assistant.config import Config
+from chess_assistant.detection.board import BoardThemeDetector, BoardTheme
 
 logger = logging.getLogger(__name__)
 
-try:
-    import torch
-    import torch.nn as nn
-
-    class PieceClassifier(nn.Module):
-        def __init__(self, num_classes=13):
-            super().__init__()
-            self.features = nn.Sequential(
-                nn.Conv2d(3, 32, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
-                nn.Conv2d(32, 64, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
-                nn.Conv2d(64, 128, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
-                nn.Conv2d(128, 256, 3, padding=1), nn.ReLU(), nn.AdaptiveAvgPool2d(1),
-            )
-            self.classifier = nn.Linear(256, num_classes)
-
-        def forward(self, x):
-            x = self.features(x)
-            x = x.view(x.size(0), -1)
-            return self.classifier(x)
-except ImportError:
-    PieceClassifier = None
+PIECE_PATTERNS = {
+    "K": {"aspect": (0.6, 1.4), "fill_ratio": (0.25, 0.55), "top_heavy": True},
+    "Q": {"aspect": (0.6, 1.4), "fill_ratio": (0.30, 0.60), "top_heavy": True},
+    "R": {"aspect": (0.5, 1.2), "fill_ratio": (0.35, 0.65), "top_heavy": False},
+    "B": {"aspect": (0.5, 1.0), "fill_ratio": (0.20, 0.45), "top_heavy": True},
+    "N": {"aspect": (0.6, 1.3), "fill_ratio": (0.25, 0.50), "top_heavy": False},
+    "P": {"aspect": (0.5, 1.0), "fill_ratio": (0.15, 0.35), "top_heavy": False},
+}
 
 
 class PieceRecognizer:
@@ -35,34 +23,15 @@ class PieceRecognizer:
 
     def __init__(self, config: Optional[Config] = None):
         self.config = config or Config()
-        self._model = None
-        self._load_model()
-
-    def _load_model(self):
-        try:
-            import torch
-            import torchvision.transforms as transforms
-
-            self._transforms = transforms.Compose([
-                transforms.ToPILImage(),
-                transforms.Resize((56, 56)),
-                transforms.ToTensor(),
-                transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-            ])
-            if self.config.model_path.exists() and PieceClassifier is not None:
-                self._model = PieceClassifier()
-                self._model.load_state_dict(torch.load(self.config.model_path, map_location="cpu", weights_only=True))
-                self._model.eval()
-        except Exception:
-            logger.exception("Failed to load piece recognition model")
-            self._model = None
+        self.theme_detector = BoardThemeDetector()
+        self._current_theme: Optional[BoardTheme] = None
 
     def recognize(self, board_image: np.ndarray) -> list[list[str]]:
+        if self._current_theme is None:
+            self._current_theme = self.theme_detector.detect_theme(board_image)
+
         squares = self._split_squares(board_image)
-        if self._model is not None:
-            predictions = self._predict_batch(squares)
-        else:
-            predictions = self._predict_fallback(squares)
+        predictions = self._detect_pieces_by_color(squares, board_image)
 
         grid = []
         for row in range(8):
@@ -82,44 +51,87 @@ class PieceRecognizer:
                 y1, y2 = r * sq_h, (r + 1) * sq_h
                 x1, x2 = c * sq_w, (c + 1) * sq_w
                 square = board[y1:y2, x1:x2]
-                square = cv2.resize(square, (56, 56))
                 squares.append(square)
         return squares
 
-    def _predict_batch(self, squares: list[np.ndarray]) -> list[str]:
-        try:
-            import torch
+    def _detect_pieces_by_color(self, squares: list[np.ndarray], board: np.ndarray) -> list[str]:
+        results = []
+        h, w = board.shape[:2]
+        sq_h, sq_w = h // 8, w // 8
 
-            tensors = torch.stack([self._transforms(s) for s in squares])
-            with torch.no_grad():
-                output = self._model(tensors)
-                if isinstance(output, tuple):
-                    output = output[-1]
-                probs = torch.softmax(output, dim=1)
-                confidences, indices = torch.max(probs, dim=1)
-            results = []
-            for i in range(len(squares)):
-                if confidences[i] >= self.config.confidence_threshold:
-                    results.append(self.LABELS[indices[i].item()])
-                else:
-                    results.append("")
-            return results
-        except (ImportError, AttributeError):
-            output = self._model(squares)
-            if isinstance(output, tuple):
-                output = output[-1]
-            output = np.asarray(output)
-            exp_out = np.exp(output - output.max(axis=1, keepdims=True))
-            probs = exp_out / exp_out.sum(axis=1, keepdims=True)
-            confidences = probs.max(axis=1)
-            indices = probs.argmax(axis=1)
-            results = []
-            for i in range(len(squares)):
-                if confidences[i] >= self.config.confidence_threshold:
-                    results.append(self.LABELS[int(indices[i])])
-                else:
-                    results.append("")
-            return results
+        for i, square in enumerate(squares):
+            r, c = divmod(i, 8)
+            is_light = (r + c) % 2 == 0
+            bg_color = np.array(self._current_theme.light_rgb[::-1], dtype=np.float32) if is_light else np.array(self._current_theme.dark_rgb[::-1], dtype=np.float32)
 
-    def _predict_fallback(self, squares: list[np.ndarray]) -> list[str]:
-        return [""] * len(squares)
+            piece_color = self._extract_piece_color(square, bg_color)
+            if piece_color is None:
+                results.append("")
+                continue
+
+            is_white_piece = self._is_white_piece(piece_color)
+            piece_type = self._classify_piece_type(square, bg_color)
+
+            if is_white_piece:
+                results.append(piece_type.upper())
+            else:
+                results.append(piece_type.lower())
+
+        return results
+
+    def _extract_piece_color(self, square: np.ndarray, bg_color: np.ndarray) -> Optional[np.ndarray]:
+        pixel_diffs = np.abs(square.astype(np.float32) - bg_color)
+        pixel_distances = np.sqrt(np.sum(pixel_diffs ** 2, axis=2))
+
+        threshold = 40
+        piece_mask = pixel_distances > threshold
+        piece_pixels = square[piece_mask]
+
+        if len(piece_pixels) < 10:
+            return None
+
+        return np.median(piece_pixels, axis=0)
+
+    def _is_white_piece(self, piece_color: np.ndarray) -> bool:
+        brightness = np.mean(piece_color)
+        return brightness > 140
+
+    def _classify_piece_type(self, square: np.ndarray, bg_color: np.ndarray) -> str:
+        pixel_diffs = np.abs(square.astype(np.float32) - bg_color)
+        pixel_distances = np.sqrt(np.sum(pixel_diffs ** 2, axis=2))
+
+        threshold = 40
+        piece_mask = (pixel_distances > threshold).astype(np.uint8) * 255
+
+        contours, _ = cv2.findContours(piece_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not contours:
+            return "P"
+
+        largest = max(contours, key=cv2.contourArea)
+        area = cv2.contourArea(largest)
+        x, y, w, h = cv2.boundingRect(largest)
+
+        aspect = w / h if h > 0 else 1.0
+        total_pixels = square.shape[0] * square.shape[1]
+        fill_ratio = area / total_pixels if total_pixels > 0 else 0
+
+        center_y = y + h // 2
+        top_half = piece_mask[y:center_y, x:x + w]
+        bottom_half = piece_mask[center_y:y + h, x:x + w]
+        top_weight = np.sum(top_half > 0) / (np.sum(piece_mask > 0) + 1)
+        top_heavy = top_weight > 0.55
+
+        if fill_ratio > 0.45:
+            if aspect > 0.8:
+                return "Q" if top_heavy else "K"
+            return "R"
+        elif fill_ratio > 0.25:
+            if aspect > 0.9:
+                return "K"
+            elif aspect < 0.65:
+                return "B"
+            return "N" if not top_heavy else "B"
+        elif fill_ratio > 0.12:
+            return "P"
+        else:
+            return "P"

@@ -88,8 +88,13 @@ class BoardDetector:
         self._prev_corners = None
         self._last_corners = None
         self._skip_threshold = 5.0
+        self._last_location = None
 
     def detect(self, frame: np.ndarray) -> Optional[np.ndarray]:
+        result = self.detect_with_location(frame)
+        return result[0] if result else None
+
+    def detect_with_location(self, frame: np.ndarray) -> tuple[Optional[np.ndarray], Optional[tuple]]:
         corners = self._find_board_contour(frame)
         if corners is not None:
             ordered = self._order_corners(corners)
@@ -99,8 +104,20 @@ class BoardDetector:
                     ordered = self._last_corners
             smoothed = self._smooth_corners(ordered)
             self._last_corners = smoothed.copy()
-            return self._perspective_transform(frame, smoothed, self.board_size)
-        return self._detect_by_color(frame)
+            location = self._compute_location(smoothed)
+            return self._perspective_transform(frame, smoothed, self.board_size), location
+        result = self._detect_by_color(frame)
+        if result is not None:
+            return result, self._last_location
+        return None, None
+
+    def _compute_location(self, corners: np.ndarray) -> tuple[int, int, int, int]:
+        x = int(np.min(corners[:, 0]))
+        y = int(np.min(corners[:, 1]))
+        w = int(np.max(corners[:, 0]) - x)
+        h = int(np.max(corners[:, 1]) - y)
+        self._last_location = (x, y, w, h)
+        return self._last_location
 
     def _detect_by_color(self, frame: np.ndarray) -> Optional[np.ndarray]:
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)

@@ -1,5 +1,5 @@
 import pytest
-from chess_assistant.utils.fen import board_to_fen, validate_fen
+from chess_assistant.utils.fen import board_to_fen, validate_fen, validate_fen_pieces
 
 
 def test_board_to_fen_starting_position():
@@ -36,6 +36,33 @@ def test_board_to_fen_row_with_gaps():
     ]
     fen = board_to_fen(board)
     assert fen == "r3k2r/8/8/8/8/8/8/8"
+
+
+def test_board_to_fen_invalid_rank():
+    board = [
+        ["r", "n", "b", "q", "k", "b", "n", "r", "x"],
+        ["", "", "", "", "", "", "", ""],
+        ["", "", "", "", "", "", "", ""],
+        ["", "", "", "", "", "", "", ""],
+        ["", "", "", "", "", "", "", ""],
+        ["", "", "", "", "", "", "", ""],
+        ["", "", "", "", "", "", "", ""],
+        ["", "", "", "", "", "", "", ""],
+    ]
+    fen = board_to_fen(board)
+    assert fen == ""
+
+
+def test_validate_fen_pieces_valid():
+    assert validate_fen_pieces("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR") is True
+
+
+def test_validate_fen_pieces_no_king():
+    assert validate_fen_pieces("rnbqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQBNR") is False
+
+
+def test_validate_fen_pieces_wrong_square_count():
+    assert validate_fen_pieces("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP") is False
 
 
 def test_validate_fen_valid():
