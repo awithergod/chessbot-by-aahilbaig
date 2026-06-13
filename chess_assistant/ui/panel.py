@@ -2,6 +2,7 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QLabel, QPushButton, QSlider, QTextEdit, QHBoxLayout
 )
 from PyQt6.QtCore import Qt, pyqtSignal
+from chess_assistant.ui.eval_bar import EvalBar
 
 
 class ControlPanel(QWidget):
@@ -60,16 +61,19 @@ class ControlPanel(QWidget):
         layout.addWidget(self.move_display)
 
         layout.addWidget(QLabel("Evaluation:"))
+        self.eval_bar = EvalBar()
+        layout.addWidget(self.eval_bar)
         self.eval_display = QLabel("0.00")
         self.eval_display.setStyleSheet("font-size: 16px;")
         layout.addWidget(self.eval_display)
 
         self.setLayout(layout)
 
-    def update_display(self, fen: str, move: str, eval_score: str):
+    def update_display(self, fen: str, move: str, eval_score: int):
         self.fen_display.setText(fen)
         self.move_display.setText(move)
-        self.eval_display.setText(eval_score)
+        self.eval_display.setText(str(eval_score))
+        self.eval_bar.set_score(eval_score)
 
     def set_running(self, running: bool):
         self.start_btn.setEnabled(not running)
