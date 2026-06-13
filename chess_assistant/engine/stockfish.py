@@ -24,9 +24,16 @@ class StockfishEngine:
         system_path = shutil.which("stockfish")
         if system_path:
             return Path(system_path)
+        logger.info("Stockfish not found locally, attempting auto-download...")
+        try:
+            from scripts.download_stockfish import download_stockfish
+            if download_stockfish() and bundled.exists():
+                return bundled
+        except Exception:
+            logger.exception("Auto-download failed")
         raise FileNotFoundError(
-            "Stockfish not found. Either place the binary at "
-            f"{bundled} or install it and ensure it's on PATH."
+            "Stockfish not found. Run `python scripts/download_stockfish.py` or "
+            "install Stockfish and ensure it's on PATH."
         )
 
     def start(self):
