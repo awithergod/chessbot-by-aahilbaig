@@ -7,6 +7,28 @@ from chess_assistant.config import Config
 
 logger = logging.getLogger(__name__)
 
+try:
+    import torch
+    import torch.nn as nn
+
+    class PieceClassifier(nn.Module):
+        def __init__(self, num_classes=13):
+            super().__init__()
+            self.features = nn.Sequential(
+                nn.Conv2d(3, 32, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+                nn.Conv2d(32, 64, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+                nn.Conv2d(64, 128, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+                nn.Conv2d(128, 256, 3, padding=1), nn.ReLU(), nn.AdaptiveAvgPool2d(1),
+            )
+            self.classifier = nn.Linear(256, num_classes)
+
+        def forward(self, x):
+            x = self.features(x)
+            x = x.view(x.size(0), -1)
+            return self.classifier(x)
+except ImportError:
+    PieceClassifier = None
+
 
 class PieceRecognizer:
     LABELS = ["", "P", "N", "B", "R", "Q", "K", "p", "n", "b", "r", "q", "k"]
@@ -27,8 +49,9 @@ class PieceRecognizer:
                 transforms.ToTensor(),
                 transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
             ])
-            if self.config.model_path.exists():
-                self._model = torch.load(self.config.model_path)
+            if self.config.model_path.exists() and PieceClassifier is not None:
+                self._model = PieceClassifier()
+                self._model.load_state_dict(torch.load(self.config.model_path, map_location="cpu", weights_only=True))
                 self._model.eval()
         except Exception:
             logger.exception("Failed to load piece recognition model")
