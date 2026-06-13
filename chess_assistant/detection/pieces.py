@@ -2,16 +2,12 @@ import logging
 from typing import Optional
 import cv2
 import numpy as np
-from pathlib import Path
 
 from chess_assistant.config import Config
 from chess_assistant.detection.board import BoardThemeDetector, BoardTheme
 
 logger = logging.getLogger(__name__)
 
-PIECES_DIR = Path(__file__).parent.parent / "pieces"
-
-# Lichess default colors (BGR)
 LICHESS_LIGHT_BGR = np.array([181, 217, 240], dtype=np.float32)
 LICHESS_DARK_BGR = np.array([99, 136, 181], dtype=np.float32)
 
@@ -23,19 +19,6 @@ class PieceRecognizer:
         self.config = config or Config()
         self.theme_detector = BoardThemeDetector()
         self._current_theme: Optional[BoardTheme] = None
-        self._templates: dict[str, np.ndarray] = {}
-        self._load_templates()
-
-    def _load_templates(self):
-        for label in self.LABELS:
-            if not label:
-                continue
-            path = PIECES_DIR / f"{label}.png"
-            if path.exists():
-                img = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
-                if img is not None:
-                    self._templates[label] = cv2.Canny(img, 50, 150)
-        logger.info("Loaded %d piece templates", len(self._templates))
 
     def recognize(self, board_image: np.ndarray) -> list[list[str]]:
         if self._current_theme is None:
@@ -75,8 +58,8 @@ class PieceRecognizer:
                 results.append("")
                 continue
 
-            is_white = self._is_white_piece(square)
-            piece_type = self._match_template(square)
+            is_white = self._is_white_piece(square, is_light)
+            piece_type = self._classify_piece(square, is_light)
 
             if is_white:
                 results.append(piece_type.upper())
@@ -86,51 +69,103 @@ class PieceRecognizer:
 
     def _has_piece(self, square: np.ndarray, is_light: bool) -> bool:
         h, w = square.shape[:2]
-        cy, cx = h // 2, w // 2
-        center_region = square[cy - 3:cy + 4, cx - 3:cx + 4]
-        center_color = center_region.mean(axis=(0, 1))
+        margin = h // 8
+        inner = square[margin:h - margin, margin:w - margin]
+        inner_color = inner.mean(axis=(0, 1))
 
         if is_light:
             expected = LICHESS_LIGHT_BGR
         else:
             expected = LICHESS_DARK_BGR
 
-        diff = np.sqrt(np.sum((center_color - expected) ** 2))
-        return diff > 35
+        diff = np.sqrt(np.sum((inner_color - expected) ** 2))
+        return diff > 20
 
-    def _is_white_piece(self, square: np.ndarray) -> bool:
+    def _is_white_piece(self, square: np.ndarray, is_light: bool) -> bool:
         gray = cv2.cvtColor(square, cv2.COLOR_BGR2GRAY)
-        bright_mask = gray > 180
-        dark_mask = gray < 80
-        bright_count = np.sum(bright_mask)
-        dark_count = np.sum(dark_mask)
-        return bright_count > dark_count
+        h, w = gray.shape
+        margin = h // 6
+        inner = gray[margin:h - margin, margin:w - margin]
 
-    def _match_template(self, square: np.ndarray) -> str:
-        if not self._templates:
+        piece_mask = np.zeros_like(gray)
+        for y in range(margin, h - margin):
+            for x in range(margin, w - margin):
+                pixel = square[y, x].astype(float)
+                if is_light:
+                    bg = LICHESS_LIGHT_BGR
+                else:
+                    bg = LICHESS_DARK_BGR
+                dist = np.sqrt(np.sum((pixel - bg) ** 2))
+                if dist > 30:
+                    piece_mask[y, x] = 255
+
+        piece_pixels = gray[piece_mask > 0]
+        if len(piece_pixels) < 5:
+            return is_light
+
+        avg_brightness = np.mean(piece_pixels)
+        return avg_brightness > 140
+
+    def _classify_piece(self, square: np.ndarray, is_light: bool) -> str:
+        gray = cv2.cvtColor(square, cv2.COLOR_BGR2GRAY)
+        h, w = gray.shape
+
+        if is_light:
+            bg_val = np.mean(LICHESS_LIGHT_BGR)
+        else:
+            bg_val = np.mean(LICHESS_DARK_BGR)
+
+        piece_mask = np.zeros((h, w), dtype=np.uint8)
+        for y in range(h):
+            for x in range(w):
+                pixel = square[y, x].astype(float)
+                if is_light:
+                    bg = LICHESS_LIGHT_BGR
+                else:
+                    bg = LICHESS_DARK_BGR
+                dist = np.sqrt(np.sum((pixel - bg) ** 2))
+                if dist > 30:
+                    piece_mask[y, x] = 255
+
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        piece_mask = cv2.morphologyEx(piece_mask, cv2.MORPH_CLOSE, kernel)
+
+        contours, _ = cv2.findContours(piece_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not contours:
             return "P"
 
-        gray = cv2.cvtColor(square, cv2.COLOR_BGR2GRAY)
-        edges = cv2.Canny(gray, 50, 150)
+        largest = max(contours, key=cv2.contourArea)
+        area = cv2.contourArea(largest)
+        x, y, bw, bh = cv2.boundingRect(largest)
 
-        best_score = -1
-        best_piece = "P"
+        total_pixels = h * w
+        fill_ratio = area / total_pixels if total_pixels > 0 else 0
+        aspect = bw / bh if bh > 0 else 1.0
 
-        for label, template in self._templates.items():
-            th, tw = template.shape[:2]
-            eh, ew = edges.shape[:2]
+        hull = cv2.convexHull(largest)
+        hull_area = cv2.contourArea(hull)
+        solidity = area / hull_area if hull_area > 0 else 0
 
-            if th > eh or tw > ew:
-                continue
+        center_y = y + bh // 2
+        top_half = piece_mask[y:center_y, x:x + bw]
+        bottom_half = piece_mask[center_y:y + bh, x:x + bw]
+        top_pixels = np.sum(top_half > 0)
+        bottom_pixels = np.sum(bottom_half > 0)
+        top_ratio = top_pixels / (top_pixels + bottom_pixels + 1)
 
-            result = cv2.matchTemplate(edges, template, cv2.TM_CCOEFF_NORMED)
-            _, max_val, _, _ = cv2.minMaxLoc(result)
-
-            if max_val > best_score:
-                best_score = max_val
-                best_piece = label
-
-        if best_score < 0.15:
+        if fill_ratio > 0.40:
+            if solidity > 0.85:
+                return "R"
+            return "K" if top_ratio > 0.55 else "Q"
+        elif fill_ratio > 0.25:
+            if aspect < 0.65:
+                return "B"
+            if solidity < 0.75:
+                return "N"
+            return "K"
+        elif fill_ratio > 0.12:
+            if top_ratio > 0.6:
+                return "B"
+            return "N"
+        else:
             return "P"
-
-        return best_piece
