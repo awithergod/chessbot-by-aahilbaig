@@ -1,7 +1,7 @@
 from typing import Optional
 from PyQt6.QtWidgets import QWidget
-from PyQt6.QtCore import Qt, QRect
-from PyQt6.QtGui import QPainter, QPen, QColor, QPolygon, QPoint
+from PyQt6.QtCore import Qt, QRect, QPoint
+from PyQt6.QtGui import QPainter, QPen, QColor, QPolygon
 
 from chess_assistant.overlay.arrows import square_to_pixel, calculate_arrow_points
 
