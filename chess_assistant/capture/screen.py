@@ -20,3 +20,9 @@ class ScreenCapture:
 
     def clear_region(self):
         self.region = None
+
+    def close(self):
+        self._sct.close()
+
+    def __del__(self):
+        self.close()

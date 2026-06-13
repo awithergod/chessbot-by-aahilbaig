@@ -30,3 +30,11 @@ def test_capture_region():
                 result = cap.capture()
     assert result is not None
     instance.grab.assert_called_with(cap.region)
+
+
+def test_close_releases_resource():
+    cap = ScreenCapture.__new__(ScreenCapture)
+    cap.region = None
+    cap._sct = MagicMock()
+    cap.close()
+    cap._sct.close.assert_called_once()

@@ -7,3 +7,4 @@ def test_assistant_init():
         MockEngine.return_value = MagicMock()
         assistant = ChessAssistant()
         assert assistant._running is False
+        assert assistant._busy is False

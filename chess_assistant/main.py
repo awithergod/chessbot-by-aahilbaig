@@ -1,3 +1,4 @@
+import logging
 import sys
 from typing import Optional
 
@@ -14,11 +15,14 @@ from chess_assistant.overlay.window import OverlayWindow
 from chess_assistant.ui.panel import ControlPanel
 from chess_assistant.utils.hotkeys import HotkeyManager
 
+logger = logging.getLogger(__name__)
+
 
 class ChessAssistant:
     def __init__(self):
         self.config = Config()
         self._running = False
+        self._busy = False
         self._last_fen = ""
         self._capture = ScreenCapture()
         self._board_detector = BoardDetector(self.config.board_size)
@@ -59,33 +63,37 @@ class ChessAssistant:
             self._timer.stop()
 
     def _process_frame(self):
-        if not self._running:
+        if not self._running or self._busy:
             return
-        frame = self._capture.capture()
-        if frame is None:
-            return
-        board_img = self._board_detector.detect(frame)
-        if board_img is None:
-            return
-        board_state = self._piece_recognizer.recognize(board_img)
-        fen = board_to_fen(board_state)
-        full_fen = make_full_fen(fen)
-        if full_fen == self._last_fen:
-            return
-        self._last_fen = full_fen
-        if not validate_fen(full_fen):
-            return
+        self._busy = True
         try:
-            result = self._engine.analyze(full_fen, self.config.engine_depth)
-            move = result["best_move"]
-            score = result["score_cp"]
-            if move and self._overlay:
-                self._overlay.set_move(result["from_square"], result["to_square"])
-            if self._panel:
-                score_str = f"{score / 100:+.2f}" if score else "0.00"
-                self._panel.update_display(full_fen, move, score_str)
-        except Exception:
-            pass
+            frame = self._capture.capture()
+            if frame is None:
+                return
+            board_img = self._board_detector.detect(frame)
+            if board_img is None:
+                return
+            board_state = self._piece_recognizer.recognize(board_img)
+            fen = board_to_fen(board_state)
+            full_fen = make_full_fen(fen)
+            if full_fen == self._last_fen:
+                return
+            self._last_fen = full_fen
+            if not validate_fen(full_fen):
+                return
+            try:
+                result = self._engine.analyze(full_fen, self.config.engine_depth)
+                move = result["best_move"]
+                score = result["score_cp"]
+                if move and self._overlay:
+                    self._overlay.set_move(result["from_square"], result["to_square"])
+                if self._panel:
+                    score_str = f"{score / 100:+.2f}" if score else "0.00"
+                    self._panel.update_display(full_fen, move, score_str)
+            except Exception:
+                logger.exception("Error during engine analysis")
+        finally:
+            self._busy = False
 
     def _toggle_overlay(self):
         if self._overlay:

@@ -1,10 +1,14 @@
+import logging
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Optional
 
 from chess_assistant.config import Config
+
+logger = logging.getLogger(__name__)
 
 
 class StockfishEngine:
@@ -54,16 +58,32 @@ class StockfishEngine:
         if not self._process or not self._process.stdout:
             return lines
 
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            line = self._process.stdout.readline()
-            if not line:
-                break
-            line = line.strip()
-            lines.append(line)
-            if token in line:
-                break
-        return lines
+        result_lines: list[str] = []
+        exception_holder: list = []
+
+        def _reader():
+            try:
+                while True:
+                    line = self._process.stdout.readline()
+                    if not line:
+                        break
+                    line = line.strip()
+                    result_lines.append(line)
+                    if token in line:
+                        break
+            except Exception as e:
+                exception_holder.append(e)
+
+        reader_thread = threading.Thread(target=_reader, daemon=True)
+        reader_thread.start()
+        reader_thread.join(timeout=timeout)
+
+        if reader_thread.is_alive():
+            logger.warning("Timed out waiting for Stockfish response (token=%s)", token)
+        if exception_holder:
+            logger.error("Error reading Stockfish output: %s", exception_holder[0])
+
+        return result_lines
 
     def analyze(self, fen: str, depth: int = 18) -> dict:
         self._send(f"position fen {fen}")
@@ -71,10 +91,11 @@ class StockfishEngine:
         lines = self._read_until("bestmove")
 
         bestmove_line = next((l for l in lines if l.startswith("bestmove")), "")
-        score_line = next((l for l in lines if "score cp" in l), "")
-        pv_line = next((l for l in lines if "pv" in l), "")
+        info_lines = [l for l in lines if l.startswith("info") and " pv " in l]
+        score_line = info_lines[-1] if info_lines else ""
+        pv_line = info_lines[-1] if info_lines else ""
 
-        src, dst = self._parse_bestmove(bestmove_line)
+        src, ponder = self._parse_bestmove(bestmove_line)
         score = self._parse_score(score_line)
         pv = self._parse_pv(pv_line)
 
@@ -84,6 +105,7 @@ class StockfishEngine:
             "to_square": src[2:4] if len(src) >= 4 else "",
             "score_cp": score,
             "pv": pv,
+            "ponder": ponder,
         }
 
     def _parse_bestmove(self, line: str) -> tuple[str, str]:
@@ -107,6 +129,6 @@ class StockfishEngine:
             if p == "pv":
                 capture = True
                 continue
-            if capture and len(p) == 4:
+            if capture and len(p) >= 4:
                 pv.append(p)
         return pv

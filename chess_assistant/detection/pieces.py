@@ -1,8 +1,11 @@
+import logging
 from typing import Optional
 import cv2
 import numpy as np
 
 from chess_assistant.config import Config
+
+logger = logging.getLogger(__name__)
 
 
 class PieceRecognizer:
@@ -28,6 +31,7 @@ class PieceRecognizer:
                 self._model = torch.load(self.config.model_path)
                 self._model.eval()
         except Exception:
+            logger.exception("Failed to load piece recognition model")
             self._model = None
 
     def recognize(self, board_image: np.ndarray) -> list[list[str]]:

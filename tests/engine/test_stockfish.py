@@ -54,6 +54,13 @@ def test_parse_pv():
     assert pv == ["e2e4", "e7e5", "g1f3"]
 
 
+def test_parse_pv_promotion():
+    engine = StockfishEngine.__new__(StockfishEngine)
+    line = "info depth 18 score cp 35 pv e2e4 e7e5 e4e7 e7e8q"
+    pv = engine._parse_pv(line)
+    assert pv == ["e2e4", "e7e5", "e4e7", "e7e8q"]
+
+
 def test_parse_bestmove_empty():
     engine = StockfishEngine.__new__(StockfishEngine)
     src, dst = engine._parse_bestmove("")
@@ -65,11 +72,13 @@ def test_analyze_returns_structured_result():
     engine = StockfishEngine.__new__(StockfishEngine)
     engine._send = MagicMock()
     engine._read_until = MagicMock(return_value=[
-        "info depth 18 score cp 35 pv e2e4 e7e5",
-        "bestmove e2e4 ponder e7e5",
+        "info depth 14 score cp 35 pv e2e4 e7e5",
+        "info depth 18 score cp 40 pv d2d4 d7d5",
+        "bestmove e2e4 ponder d7d5",
     ])
     result = engine.analyze("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1")
     assert result["from_square"] == "e2"
     assert result["to_square"] == "e4"
-    assert result["score_cp"] == 35
-    assert result["pv"] == ["e2e4", "e7e5"]
+    assert result["score_cp"] == 40
+    assert result["pv"] == ["d2d4", "d7d5"]
+    assert result["ponder"] == "d7d5"
