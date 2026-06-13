@@ -1,5 +1,7 @@
 from typing import Optional
 
+VALID_PIECES = set("PNBRQKpnbrqk")
+
 
 def board_to_fen(board: list[list[str]]) -> str:
     rows = []
@@ -7,7 +9,7 @@ def board_to_fen(board: list[list[str]]) -> str:
         fen_row = ""
         empty_count = 0
         for cell in row:
-            if cell == "":
+            if cell == "" or cell not in VALID_PIECES:
                 empty_count += 1
             else:
                 if empty_count > 0:

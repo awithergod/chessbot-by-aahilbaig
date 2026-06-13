@@ -1,7 +1,7 @@
 from typing import Optional
 from PyQt6.QtWidgets import QWidget
 from PyQt6.QtCore import Qt, QRect, QPoint
-from PyQt6.QtGui import QPainter, QPen, QColor, QPolygon
+from PyQt6.QtGui import QPainter, QPen, QColor, QPolygon, QBrush
 
 from chess_assistant.overlay.arrows import square_to_pixel, calculate_arrow_points
 
@@ -13,6 +13,7 @@ class OverlayWindow(QWidget):
         self._move_from: Optional[str] = None
         self._move_to: Optional[str] = None
         self._visible = True
+        self._flipped = False
         self._setup_window()
 
     def _setup_window(self):
@@ -20,10 +21,16 @@ class OverlayWindow(QWidget):
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool
+            | Qt.WindowType.WindowTransparentForInput
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setGeometry(self.board_region)
         self.show()
+
+    def set_flipped(self, flipped: bool):
+        self._flipped = flipped
+        self.update()
 
     def set_move(self, from_square: str, to_square: str):
         self._move_from = from_square
@@ -47,15 +54,38 @@ class OverlayWindow(QWidget):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(QColor(0, 200, 0, 180), 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-        painter.setPen(pen)
         board_size = self.board_region.width()
-        start = square_to_pixel(self._move_from, board_size)
-        end = square_to_pixel(self._move_to, board_size)
+        sq_size = board_size // 8
+
+        from_col = ord(self._move_from[0]) - ord("a")
+        from_row = int(self._move_from[1]) - 1
+        to_col = ord(self._move_to[0]) - ord("a")
+        to_row = int(self._move_to[1]) - 1
+
+        if self._flipped:
+            from_y = from_row * sq_size
+            to_y = to_row * sq_size
+        else:
+            from_y = (7 - from_row) * sq_size
+            to_y = (7 - to_row) * sq_size
+        from_x = from_col * sq_size
+        to_x = to_col * sq_size
+
+        highlight_pen = QPen(QColor(0, 200, 0, 100), 3)
+        highlight_brush = QBrush(QColor(0, 200, 0, 60))
+        painter.setPen(highlight_pen)
+        painter.setBrush(highlight_brush)
+        painter.drawRect(from_x + 2, from_y + 2, sq_size - 4, sq_size - 4)
+        painter.drawRect(to_x + 2, to_y + 2, sq_size - 4, sq_size - 4)
+
+        start = square_to_pixel(self._move_from, board_size, self._flipped)
+        end = square_to_pixel(self._move_to, board_size, self._flipped)
+        arrow_pen = QPen(QColor(0, 200, 0, 200), 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(arrow_pen)
+        painter.setBrush(QColor(0, 200, 0, 200))
         painter.drawLine(start[0], start[1], end[0], end[1])
         head_points = calculate_arrow_points(start, end)
         if head_points:
             polygon = QPolygon([QPoint(int(p[0]), int(p[1])) for p in head_points])
-            painter.setBrush(QColor(0, 200, 0, 180))
             painter.drawPolygon(polygon)
         painter.end()

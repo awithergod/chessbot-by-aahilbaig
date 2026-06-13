@@ -1,12 +1,15 @@
 import math
 
 
-def square_to_pixel(square: str, board_size: int) -> tuple[int, int]:
+def square_to_pixel(square: str, board_size: int, flipped: bool = False) -> tuple[int, int]:
     col = ord(square[0]) - ord("a")
     row = int(square[1]) - 1
     sq_size = board_size // 8
     x = col * sq_size + sq_size // 2
-    y = (7 - row) * sq_size + sq_size // 2
+    if flipped:
+        y = row * sq_size + sq_size // 2
+    else:
+        y = (7 - row) * sq_size + sq_size // 2
     return x, y
 
 

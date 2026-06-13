@@ -13,8 +13,12 @@ class EvalBar(QWidget):
         self.setMaximumHeight(30)
         self.setMinimumWidth(200)
     
-    def set_score(self, score_cp: int):
+    def set_score(self, score_cp):
         """Set evaluation in centipawns."""
+        try:
+            score_cp = int(score_cp)
+        except (TypeError, ValueError):
+            score_cp = 0
         self._score = max(-1000, min(1000, score_cp)) / 100.0
         self.update()
     

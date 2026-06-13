@@ -24,6 +24,7 @@ class ChessAssistant:
         self._running = False
         self._busy = False
         self._last_fen = ""
+        self._board_flipped = False
         self._capture = ScreenCapture()
         self._board_detector = BoardDetector(self.config.board_size)
         self._piece_recognizer = PieceRecognizer(self.config)
@@ -73,6 +74,9 @@ class ChessAssistant:
             board_img = self._board_detector.detect(frame)
             if board_img is None:
                 return
+            self._detect_board_orientation(board_img)
+            if self._overlay:
+                self._overlay.set_flipped(self._board_flipped)
             board_state = self._piece_recognizer.recognize(board_img)
             fen = board_to_fen(board_state)
             full_fen = make_full_fen(fen)
@@ -94,6 +98,15 @@ class ChessAssistant:
                 logger.exception("Error during engine analysis")
         finally:
             self._busy = False
+
+    def _detect_board_orientation(self, board_img):
+        import cv2
+        h, w = board_img.shape[:2]
+        sq_h, sq_w = h // 8, w // 8
+        bottom_left = board_img[7 * sq_h:8 * sq_h, 0 * sq_w:1 * sq_w]
+        avg_color = bottom_left.mean(axis=(0, 1))
+        brightness = avg_color.mean()
+        self._board_flipped = brightness > 180
 
     def _toggle_overlay(self):
         if self._overlay:

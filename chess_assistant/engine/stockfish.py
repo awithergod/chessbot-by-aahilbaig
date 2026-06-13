@@ -60,7 +60,7 @@ class StockfishEngine:
             self._process.stdin.write(command + "\n")
             self._process.stdin.flush()
 
-    def _read_until(self, token: str, timeout: float = 5.0) -> list[str]:
+    def _read_until(self, token: str, timeout: float = 30.0) -> list[str]:
         lines: list[str] = []
         if not self._process or not self._process.stdout:
             return lines
