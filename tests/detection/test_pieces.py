@@ -25,6 +25,7 @@ def test_recognize_returns_8x8():
     recognizer.config = MagicMock()
     recognizer.theme_detector = MagicMock()
     recognizer._current_theme = BoardTheme(light_rgb=(240, 217, 181), dark_rgb=(181, 136, 99))
+    recognizer._templates = {}
     board = np.random.randint(0, 255, (450, 450, 3), dtype=np.uint8)
     with patch.object(recognizer, "_split_squares", return_value=[np.zeros((56, 56, 3), dtype=np.uint8)] * 64):
         result = recognizer.recognize(board)
@@ -32,26 +33,32 @@ def test_recognize_returns_8x8():
     assert all(len(row) == 8 for row in result)
 
 
-def test_extract_piece_color_no_piece():
+def test_has_piece_empty_light_square():
     recognizer = PieceRecognizer.__new__(PieceRecognizer)
-    square = np.full((56, 56, 3), 200, dtype=np.uint8)
-    bg_color = np.array([200, 200, 200], dtype=np.float32)
-    result = recognizer._extract_piece_color(square, bg_color)
-    assert result is None
+    square = np.full((56, 56, 3), 0, dtype=np.uint8)
+    square[:, :] = [181, 217, 240]  # Lichess light BGR
+    assert recognizer._has_piece(square, is_light=True) == False
 
 
-def test_extract_piece_color_with_piece():
+def test_has_piece_with_piece():
     recognizer = PieceRecognizer.__new__(PieceRecognizer)
-    square = np.full((56, 56, 3), 200, dtype=np.uint8)
-    square[20:36, 20:36] = 50
-    bg_color = np.array([200, 200, 200], dtype=np.float32)
-    result = recognizer._extract_piece_color(square, bg_color)
-    assert result is not None
+    square = np.full((56, 56, 3), 0, dtype=np.uint8)
+    square[:, :] = [181, 217, 240]  # light background
+    square[20:36, 20:36] = [255, 255, 255]  # white piece
+    assert recognizer._has_piece(square, is_light=True) == True
 
 
 def test_is_white_piece():
     recognizer = PieceRecognizer.__new__(PieceRecognizer)
-    white_piece = np.array([220, 220, 220], dtype=np.float32)
-    black_piece = np.array([30, 30, 30], dtype=np.float32)
-    assert recognizer._is_white_piece(white_piece) == True
-    assert recognizer._is_white_piece(black_piece) == False
+    white_square = np.full((56, 56, 3), 255, dtype=np.uint8)
+    black_square = np.full((56, 56, 3), 30, dtype=np.uint8)
+    assert recognizer._is_white_piece(white_square) == True
+    assert recognizer._is_white_piece(black_square) == False
+
+
+def test_match_template_no_templates():
+    recognizer = PieceRecognizer.__new__(PieceRecognizer)
+    recognizer._templates = {}
+    square = np.random.randint(0, 255, (56, 56, 3), dtype=np.uint8)
+    result = recognizer._match_template(square)
+    assert result == "P"
